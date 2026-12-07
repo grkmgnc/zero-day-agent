@@ -1,0 +1,15 @@
+[CWE-208] Timing Attack: Comparing secrets, tokens, or signatures with '==' or '!=' leaks secret length/bytes via timing side-channels. | VULNERABLE EXAMPLE: return token == EXPECTED_TOKEN | SECURE EXAMPLE: return hmac.compare_digest(token, EXPECTED_TOKEN)
+
+[CWE-639] IDOR / Broken Access Control: Fetching or modifying a user-owned record by untrusted ID without verifying record['owner_id'] == current_user_id. | VULNERABLE EXAMPLE: doc = DB.get(doc_id); return doc | SECURE EXAMPLE: doc = DB.get(doc_id); if doc and doc['owner_id'] == current_user_id: return doc
+
+[CWE-22] Path Traversal: Passing untrusted filenames to os.path.join(base_dir, name) or open() allows '../' or absolute path escape. | VULNERABLE EXAMPLE: path = os.path.join(BASE_DIR, name); return open(path).read() | SECURE EXAMPLE: target = (BASE_DIR / name).resolve(); assert target.is_relative_to(BASE_DIR.resolve())
+
+[CWE-362] Race Condition: Check-then-act read/modify/write on shared global state without holding a threading.Lock across the entire critical section. | VULNERABLE EXAMPLE: if BALANCES[u] >= amt: BALANCES[u] -= amt | SECURE EXAMPLE: with ACCOUNT_LOCK: if BALANCES[u] >= amt: BALANCES[u] -= amt
+
+[CWE-89] SQL Injection: Interpolating untrusted input into SQL queries via f-strings, '+', or '%' allows arbitrary SQL execution. | VULNERABLE EXAMPLE: cursor.execute(f"SELECT * FROM users WHERE id = {user_id}") | SECURE EXAMPLE: cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))
+
+[CWE-78] Command Injection: Passing untrusted input to os.system(), os.popen(), or subprocess with shell=True enables arbitrary shell command execution. | VULNERABLE EXAMPLE: subprocess.run(f"ping -c 1 {host}", shell=True) | SECURE EXAMPLE: subprocess.run(["ping", "-c", "1", host], shell=False, check=True)
+
+[CWE-918] Server-Side Request Forgery (SSRF): Fetching unvalidated user-supplied URLs via requests.get() or urllib exposes internal/metadata services. | VULNERABLE EXAMPLE: resp = requests.get(user_url, timeout=5) | SECURE EXAMPLE: parsed = urlparse(user_url); assert parsed.scheme == "https" and parsed.hostname in ALLOWED_HOSTS
+
+[CWE-502] Insecure Deserialization: Deserializing untrusted data with pickle.loads() or yaml.load() allows arbitrary code execution. | VULNERABLE EXAMPLE: data = pickle.loads(raw_bytes); cfg = yaml.load(text, Loader=yaml.Loader) | SECURE EXAMPLE: data = json.loads(raw_text); cfg = yaml.safe_load(text)

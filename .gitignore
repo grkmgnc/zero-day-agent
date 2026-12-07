@@ -1,0 +1,28 @@
+# Python & Virtual Environments
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Local Qdrant Storage & Generated Audit Reports
+data/qdrant_storage/
+reports/
+
+# Environment & Logs
+.env
+*.log
+
+# Agent Context / Planning Markdowns (not part of the shipped package)
+CONTEXT.md
+HANDOFF_TASKS.md
+ROADMAP.md
+CONTROL.md
+
+# IDE & OS Artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
