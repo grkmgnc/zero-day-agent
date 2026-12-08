@@ -70,6 +70,17 @@ class AuditReporter:
         return md_path, json_path
 
     @staticmethod
+    def _determine_scan_status(total_files: int, scanned_functions: int, failed_chunks: int) -> str:
+        """Determines whether a scan was COMPLETE, PARTIAL, or FAILED."""
+        if (scanned_functions > 0 and failed_chunks >= scanned_functions) or (
+            total_files > 0 and scanned_functions == 0
+        ):
+            return "FAILED"
+        if failed_chunks > 0:
+            return "PARTIAL"
+        return "COMPLETE"
+
+    @staticmethod
     def _render_markdown(
         decisions: list[AuditDecision],
         *,
@@ -80,6 +91,7 @@ class AuditReporter:
         failed_chunks: int,
         target: str,
     ) -> str:
+        scan_status = AuditReporter._determine_scan_status(total_files, scanned_functions, failed_chunks)
         lines: list[str] = [
             "# Security Audit Report",
             "",
@@ -94,18 +106,41 @@ class AuditReporter:
             "",
             "| Metric | Value |",
             "| --- | ---: |",
+            f"| Scan Status | {scan_status} |",
             f"| Total Files | {total_files} |",
             f"| Scanned Functions | {scanned_functions} |",
             f"| Confirmed Findings | {len(decisions)} |",
             f"| Filtered False Positives | {filtered_false_positives} |",
             f"| Failed Analyses | {failed_chunks} |",
+        ])
+
+        if scan_status == "FAILED":
+            lines.extend([
+                "",
+                "> **WARNING:** Scan status is **FAILED**. No functions were successfully analyzed; "
+                "do not treat this report as a clean pass.",
+            ])
+        elif scan_status == "PARTIAL":
+            lines.extend([
+                "",
+                f"> **WARNING:** Scan status is **PARTIAL**. {failed_chunks} function(s) failed analysis; "
+                "results may be incomplete.",
+            ])
+
+        lines.extend([
             "",
             "## Findings",
             "",
         ])
 
         if not decisions:
-            lines.append("No confirmed security vulnerabilities detected.")
+            if scan_status == "COMPLETE":
+                lines.append("No confirmed security vulnerabilities detected.")
+            else:
+                lines.append(
+                    f"No confirmed vulnerabilities reported (scan status: `{scan_status}`; "
+                    f"{failed_chunks} failed analyses)."
+                )
             lines.append("")
             return "\n".join(lines)
 
@@ -140,8 +175,10 @@ class AuditReporter:
         failed_chunks: int,
         target: str,
     ) -> str:
+        scan_status = AuditReporter._determine_scan_status(total_files, scanned_functions, failed_chunks)
         payload: dict[str, Any] = {
             "summary": {
+                "scan_status": scan_status,
                 "generated_at": generated_at,
                 "target": target,
                 "total_files": total_files,

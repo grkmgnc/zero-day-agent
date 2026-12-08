@@ -13,7 +13,7 @@ Air-gapped, multi-agent Python static security analyzer powered by AST + cross-f
 
 ## Project Deliverables & RAG Tutorial
 
-- **RAG Package:** [`rag.zip`](rag.zip) — contains `cwe_rules.txt`, `rag_ingest.py`, `docker-compose.yml`, and `HOW_TO_IMPLEMENT_RAG.md`.
+- **RAG Package:** [`rag.zip`](rag.zip) — self-contained bundle with `cwe_rules.txt`, `rag_ingest.py`, `docker-compose.yml`, `requirements.txt`, and `HOW_TO_IMPLEMENT_RAG.md`.
 - **RAG Embedding Tutorial (Ollama / Ubuntu WSL2 / Windows):** [`HOW_TO_IMPLEMENT_RAG.md`](HOW_TO_IMPLEMENT_RAG.md)
 
 ---
@@ -42,7 +42,8 @@ flowchart LR
 4. **`AuditorAgent` (`src/agents/auditor_agent.py`)**:
    - Performs skeptical second-pass verification with line-numbered `<target_code>` and mandatory `evidence_quote` citations against Python security axioms, `@require_auth`/`@require_admin` decorators, and `<helper_functions>` sanitizers.
 5. **`AuditReporter` (`src/core/reporter.py`)**:
-   - Generates `reports/audit_report.md` (executive summary table + severity-sorted findings) and `reports/audit_report.json` (machine-readable `summary` and `findings`).
+   - Generates `reports/audit_report.md` (executive summary table with `Scan Status`: `COMPLETE` / `PARTIAL` / `FAILED` + severity-sorted findings) and `reports/audit_report.json` (machine-readable `summary` with `scan_status` and `findings`).
+   - `run_pipeline()` returns exit code `1` when `scan_status` is `FAILED` (all functions fail LLM analysis or target files yield 0 functions) so failed scans are never treated as clean passes.
 
 ---
 
@@ -113,7 +114,7 @@ The `targets/` suite contains **10 Python files / 29 functions** covering 13 vul
 
 ## Verified Results
 
-- **Unit Tests (`unittest`)**: **17 / 17 passing** (`tests/test_scanner.py`, `tests/test_models.py`, `tests/test_agents.py`, `tests/test_reporter.py`).
+- **Unit Tests (`unittest`)**: **21 / 21 passing** (`tests/test_scanner.py`, `tests/test_models.py`, `tests/test_agents.py`, `tests/test_reporter.py`).
 - **RAG Ingestion (`rag_ingest.py`)**: All 8 Few-Shot CWE pairs indexed into Qdrant `security_rules` via `nomic-embed-text`.
 - **Live Benchmark (`src.main targets`)**: Executed end-to-end with `Failed Analyses: 0`; achieved **13 / 13 Recall (100%)** across all vulnerable functions in `targets/`.
 

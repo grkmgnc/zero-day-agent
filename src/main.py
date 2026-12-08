@@ -125,7 +125,7 @@ def run_pipeline(target_path: Path) -> int:
         logger.critical("Fatal infrastructure error: %s", exc)
         return 1
 
-    print_report(confirmed_decisions, failed_chunks)
+    print_report(confirmed_decisions, failed_chunks, total_chunks=total_chunks, total_files=len(target_files))
     reporter = AuditReporter()
     md_path, json_path = reporter.write_reports(
         confirmed_decisions,
@@ -136,15 +136,44 @@ def run_pipeline(target_path: Path) -> int:
         target=str(resolved_target),
     )
     logger.info("Audit reports written to '%s' and '%s'.", md_path, json_path)
+
+    if (total_chunks > 0 and failed_chunks == total_chunks) or (len(target_files) > 0 and total_chunks == 0):
+        logger.error(
+            "Security audit failed: %d file(s), %d function(s) scanned, %d failed.",
+            len(target_files),
+            total_chunks,
+            failed_chunks,
+        )
+        return 1
     return 0
 
 
-def print_report(decisions: list[AuditDecision], failed_chunks: int) -> None:
+def print_report(
+    decisions: list[AuditDecision],
+    failed_chunks: int,
+    *,
+    total_chunks: int = 0,
+    total_files: int = 0,
+) -> None:
     print("\n" + "=" * 72)
     print(f"SECURITY AUDIT SUMMARY | Confirmed Findings: {len(decisions)} | Failed Chunks: {failed_chunks}")
     print("=" * 72)
 
-    if not decisions:
+    if (total_chunks > 0 and failed_chunks == total_chunks) or (total_files > 0 and total_chunks == 0):
+        print(
+            f"WARNING: Scan FAILED — {failed_chunks} of {total_chunks} function(s) failed analysis "
+            f"across {total_files} file(s). Results cannot be treated as clean."
+        )
+        if not decisions:
+            return
+    elif failed_chunks > 0:
+        print(
+            f"WARNING: Scan PARTIAL/INCOMPLETE — {failed_chunks} function(s) failed analysis; "
+            "unscanned functions may still contain vulnerabilities."
+        )
+        if not decisions:
+            return
+    elif not decisions:
         print("No confirmed vulnerabilities detected.")
         return
 

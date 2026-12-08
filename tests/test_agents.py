@@ -1,12 +1,14 @@
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from src import main as pipeline_main
 from src.agents.auditor_agent import AuditorAgent
 from src.agents.hunter_agent import HunterAgent
-from src.core.models import CodeChunk, SeverityLevel, VectorStoreError, VulnerabilityFinding
+from src.core.models import CodeChunk, LLMInferenceError, SeverityLevel, VectorStoreError, VulnerabilityFinding
 
 
 class TestAgentsAndPipeline(unittest.TestCase):
@@ -196,6 +198,74 @@ class TestAgentsAndPipeline(unittest.TestCase):
             self.assertEqual(call_kwargs["filtered_false_positives"], 1)
             self.assertEqual(call_kwargs["failed_chunks"], 0)
             self.assertEqual(len(mock_reporter.write_reports.call_args.args[0]), 1)
+
+    def test_run_pipeline_returns_exit_code_1_when_all_chunks_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            target = root / "app.py"
+            target.write_text("def only_fn(x):\n    return x\n", encoding="utf-8")
+
+            mock_store = MagicMock()
+            mock_store.__enter__.return_value = mock_store
+            mock_store.__exit__.return_value = None
+            mock_store.search_rules.return_value = []
+
+            mock_llm = MagicMock()
+            mock_llm.invoke_json.side_effect = LLMInferenceError("Ollama timeout")
+
+            mock_reporter = MagicMock()
+            mock_reporter.write_reports.return_value = (root / "audit_report.md", root / "audit_report.json")
+
+            buf = io.StringIO()
+            with (
+                patch.object(pipeline_main, "ZeroDayVectorStore", return_value=mock_store),
+                patch.object(pipeline_main, "ZeroDayLLMClient", return_value=mock_llm),
+                patch.object(pipeline_main, "AuditReporter", return_value=mock_reporter),
+                redirect_stdout(buf),
+            ):
+                exit_code = pipeline_main.run_pipeline(target)
+
+            output = buf.getvalue()
+            self.assertEqual(exit_code, 1)
+            self.assertNotIn("No confirmed vulnerabilities detected.", output)
+            self.assertIn("WARNING: Scan FAILED", output)
+
+    def test_run_pipeline_returns_exit_code_1_when_no_functions_analyzed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            target = root / "empty.py"
+            target.write_text("X = 1\n", encoding="utf-8")
+
+            mock_store = MagicMock()
+            mock_store.__enter__.return_value = mock_store
+            mock_store.__exit__.return_value = None
+
+            mock_llm = MagicMock()
+            mock_reporter = MagicMock()
+            mock_reporter.write_reports.return_value = (root / "audit_report.md", root / "audit_report.json")
+
+            buf = io.StringIO()
+            with (
+                patch.object(pipeline_main, "ZeroDayVectorStore", return_value=mock_store),
+                patch.object(pipeline_main, "ZeroDayLLMClient", return_value=mock_llm),
+                patch.object(pipeline_main, "AuditReporter", return_value=mock_reporter),
+                redirect_stdout(buf),
+            ):
+                exit_code = pipeline_main.run_pipeline(target)
+
+            output = buf.getvalue()
+            self.assertEqual(exit_code, 1)
+            self.assertNotIn("No confirmed vulnerabilities detected.", output)
+            self.assertIn("WARNING: Scan FAILED", output)
+
+    def test_print_report_warns_on_partial_scan_without_clean_message(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            pipeline_main.print_report([], failed_chunks=2, total_chunks=5, total_files=1)
+
+        output = buf.getvalue()
+        self.assertNotIn("No confirmed vulnerabilities detected.", output)
+        self.assertIn("WARNING: Scan PARTIAL/INCOMPLETE", output)
 
 
 if __name__ == "__main__":

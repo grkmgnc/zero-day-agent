@@ -1,4 +1,4 @@
-import os
+from pathlib import Path
 import sys
 
 from langchain_core.documents import Document
@@ -11,14 +11,21 @@ from qdrant_client.http.models import Distance, Filter, FilterSelector, VectorPa
 
 
 def main() -> None:
-    # 1. Validate training rules file path
-    doc_path = os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "data", "rag-docs", "cwe_rules.txt")
-    )
+    # 1. Validate training rules file path (check next to script first for standalone rag.zip, then repo path)
+    script_dir = Path(__file__).resolve().parent
+    local_doc_path = script_dir / "cwe_rules.txt"
+    repo_doc_path = script_dir.parent.parent / "data" / "rag-docs" / "cwe_rules.txt"
+    doc_path = local_doc_path if local_doc_path.exists() else repo_doc_path
 
-    if not os.path.exists(doc_path):
-        print(f"[ERROR] Rules file not found. Expected path: {doc_path}")
+    if not doc_path.exists():
+        print(
+            "[ERROR] Rules file not found. Checked:\n"
+            f"  - {local_doc_path}\n"
+            f"  - {repo_doc_path}"
+        )
         sys.exit(1)
+
+    print(f"[INFO] Using rules file: {doc_path}")
 
     try:
         # 2. Connect to Qdrant and clear/create collection without filesystem rename
@@ -45,10 +52,9 @@ def main() -> None:
 
     try:
         # 3. Read and split CWE rules document
-        with open(doc_path, "r", encoding="utf-8") as handle:
-            raw_text = handle.read()
+        raw_text = doc_path.read_text(encoding="utf-8")
 
-        document = Document(page_content=raw_text, metadata={"source": doc_path})
+        document = Document(page_content=raw_text, metadata={"source": str(doc_path)})
         text_splitter = CharacterTextSplitter(chunk_size=500, chunk_overlap=50)
         docs = text_splitter.split_documents([document])
 
@@ -59,13 +65,31 @@ def main() -> None:
             base_url="http://127.0.0.1:11434",
         )
 
-        QdrantVectorStore.from_documents(
+        vector_store = QdrantVectorStore.from_documents(
             docs,
             embeddings,
             url="http://localhost:6333",
             collection_name=collection_name,
         )
         print("[SUCCESS] CWE rules dataset successfully indexed into Qdrant!")
+
+        # 5. Verify collection count, vector dimensions, and sample similarity search
+        collection_info = client.get_collection(collection_name)
+        vectors_cfg = collection_info.config.params.vectors
+        vector_dim = getattr(vectors_cfg, "size", "unknown")
+        print(
+            f"[VERIFY] Collection '{collection_name}': "
+            f"points_count={collection_info.points_count}, vector_dim={vector_dim}"
+        )
+
+        sample_query = "os.path.join user filename"
+        results = vector_store.similarity_search_with_score(sample_query, k=1)
+        if results:
+            top_doc, top_score = results[0]
+            preview = top_doc.page_content.replace("\n", " ")[:140]
+            print(f"[VERIFY] Top match for '{sample_query}' (score={top_score:.4f}): {preview}...")
+        else:
+            print(f"[VERIFY] No results returned for sample query '{sample_query}'.")
 
     except UnexpectedResponse as exc:
         print(f"[ERROR] Qdrant rejected write operation.\nDetails: {exc}")
