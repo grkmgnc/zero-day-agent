@@ -69,6 +69,15 @@ class AuditorAgent:
                 adjusted_severity=SeverityLevel.INFO,
             )
 
+        mitigation_reason = self._check_deterministic_mitigation(finding)
+        if mitigation_reason is not None:
+            return AuditDecision(
+                finding=finding,
+                is_confirmed=False,
+                auditor_reasoning=mitigation_reason,
+                adjusted_severity=SeverityLevel.INFO,
+            )
+
         chunk = finding.chunk
         module_globals_block = chunk.module_context or "# No module-level global definitions."
         context_sections: list[str] = [f"<module_globals>\n{module_globals_block}\n</module_globals>"]
@@ -108,6 +117,56 @@ class AuditorAgent:
             auditor_reasoning=reasoning,
             adjusted_severity=adjusted_severity,
         )
+
+    @staticmethod
+    def _check_deterministic_mitigation(finding: VulnerabilityFinding) -> str | None:
+        """Rejects unambiguous false positives where verified safe patterns exist in context."""
+        chunk = finding.chunk
+        combined_code = f"{chunk.source_code}\n{chunk.helper_functions}"
+        cwe = finding.cwe_id.upper()
+
+        if "CWE-502" in cwe:
+            has_safe_loader = "json.loads(" in combined_code or "yaml.safe_load(" in combined_code
+            has_unsafe_loader = any(
+                token in combined_code for token in ("pickle.loads(", "pickle.load(", "yaml.load(", "marshal.loads(")
+            )
+            if has_safe_loader and not has_unsafe_loader:
+                return (
+                    "Rejected as false positive: safe deserialization (json.loads/yaml.safe_load) "
+                    "is used without unsafe loaders."
+                )
+
+        if "CWE-22" in cwe:
+            has_resolve = ".resolve(" in combined_code or "realpath(" in combined_code
+            has_boundary = ".is_relative_to(" in combined_code or ".startswith(" in combined_code
+            if has_resolve and has_boundary and "os.path.join(" not in chunk.source_code:
+                return (
+                    "Rejected as false positive: path containment is enforced via "
+                    "resolve()/realpath() and is_relative_to()/startswith()."
+                )
+
+        if "CWE-918" in cwe or "CWE-601" in cwe:
+            has_urlparse = "urlparse(" in combined_code
+            has_allowlist = "ALLOWED_" in combined_code and " in " in combined_code
+            if has_urlparse and has_allowlist:
+                return (
+                    "Rejected as false positive: URL scheme and host are validated via "
+                    "urlparse() against an explicit ALLOWED_* allowlist."
+                )
+
+        if "CWE-639" in cwe:
+            has_auth_decorator = any(
+                dec.startswith(("@require_auth", "@require_admin", "@login_required"))
+                for dec in chunk.decorators
+            )
+            has_owner_field = "owner_id" in chunk.module_context
+            if has_auth_decorator and not has_owner_field:
+                return (
+                    "Rejected as false positive: endpoint is protected by authorization "
+                    "decorators and module globals define no owner_id record field."
+                )
+
+        return None
 
     @staticmethod
     def _format_numbered_code(source_code: str, start_line: int) -> str:

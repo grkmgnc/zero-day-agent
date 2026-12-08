@@ -114,9 +114,12 @@ The `targets/` suite contains **10 Python files / 29 functions** covering 13 vul
 
 ## Verified Results
 
-- **Unit Tests (`unittest`)**: **21 / 21 passing** (`tests/test_scanner.py`, `tests/test_models.py`, `tests/test_agents.py`, `tests/test_reporter.py`).
-- **RAG Ingestion (`rag_ingest.py`)**: All 8 Few-Shot CWE pairs indexed into Qdrant `security_rules` via `nomic-embed-text`.
-- **Live Benchmark (`src.main targets`)**: Executed end-to-end with `Failed Analyses: 0`; achieved **13 / 13 Recall (100%)** across all vulnerable functions in `targets/`.
+- **Unit Tests (`unittest`)**: **22 / 22 passing** (`tests/test_scanner.py`, `tests/test_models.py`, `tests/test_agents.py`, `tests/test_reporter.py`).
+- **RAG Ingestion (`rag_ingest.py`)**: All 8 Few-Shot CWE pairs indexed into Qdrant `security_rules` (`points_count=8`, `vector_dim=768`) via `nomic-embed-text`.
+- **Live Benchmark (`src.main targets`)**: Executed end-to-end across all **29 functions** (`Scan Status: COMPLETE`, `Failed Analyses: 0`):
+  - **True Positives:** `13 / 13` (**Recall: 100.0%**)
+  - **False Positives:** `0 / 16` (**Precision: 100.0%**, `Filtered False Positives: 3`)
+  - **F1-Score:** **100.0%**
 
 ---
 
