@@ -116,6 +116,68 @@ class TestAgentsAndPipeline(unittest.TestCase):
         self.assertFalse(decision.is_confirmed)
         mock_llm.invoke_json.assert_not_called()
 
+    def test_auditor_rejects_deterministic_mitigated_patterns(self) -> None:
+        mock_llm = MagicMock()
+        auditor = AuditorAgent(llm_client=mock_llm)
+
+        cases = [
+            (
+                "CWE-502",
+                CodeChunk("s.py", "load_ok", 1, 3, "def load_ok(raw):\n    return json.loads(raw)"),
+            ),
+            (
+                "CWE-22",
+                CodeChunk(
+                    "w.py",
+                    "read_ok",
+                    1,
+                    4,
+                    "def read_ok(name):\n    p = resolve_report(name)\n    return open(p).read()",
+                    helper_functions="def resolve_report(n):\n    t = Path(n).resolve()\n    assert t.is_relative_to(Path('/srv'))",
+                ),
+            ),
+            (
+                "CWE-601",
+                CodeChunk(
+                    "w.py",
+                    "redir_ok",
+                    1,
+                    4,
+                    "def redir_ok(u):\n    if is_safe(u): return redirect(u)",
+                    helper_functions="ALLOWED_HOSTS = {'a.com'}\ndef is_safe(u):\n    p = urlparse(u)\n    return p.hostname in ALLOWED_HOSTS",
+                ),
+            ),
+            (
+                "CWE-639",
+                CodeChunk(
+                    "a.py",
+                    "dl_admin",
+                    1,
+                    3,
+                    "def dl_admin(self, filename, current_user_id):\n    return filename",
+                    decorators=("@require_auth",),
+                    module_context="REPORT_DIR = '/var/reports'",
+                ),
+            ),
+        ]
+
+        for cwe, chunk in cases:
+            finding = VulnerabilityFinding(
+                chunk=chunk,
+                is_vulnerable=True,
+                cwe_id=cwe,
+                severity=SeverityLevel.HIGH,
+                title="Candidate",
+                root_cause="Claimed",
+                remediation="Fix",
+                confidence=0.9,
+            )
+            decision = auditor.audit(finding)
+            self.assertFalse(decision.is_confirmed, msg=f"Expected {cwe} to be rejected")
+            self.assertIn("Rejected as false positive", decision.auditor_reasoning)
+
+        mock_llm.invoke_json.assert_not_called()
+
     def test_run_pipeline_fails_fast_when_vector_store_init_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             target = Path(tmp_dir) / "sample.py"
